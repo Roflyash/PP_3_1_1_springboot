@@ -1,42 +1,42 @@
 package web.service;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
-import web.dao.UserDao;
+import web.dao.UserRepository;
 import web.model.User;
 import java.util.List;
 
 @Service
 public class UserServiceImpl implements UserService {
-    private final UserDao userDao;
+    private final UserRepository userRepository;
 
-    public UserServiceImpl(UserDao userDao) {
-        this.userDao = userDao;
+    public UserServiceImpl(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<User> getAllUsers() {
-        return userDao.findAll();
+        return userRepository.findAllByDeletedFalse();
     }
 
     @Override
     @Transactional
     public User registerUser(User user) {
-        if (userDao.existsByEmail(user.getEmail())) {
-            throw new IllegalArgumentException("Пользователь с таким email уже существует");
+        if (userRepository.existsByEmailAndDeletedFalse(user.getEmail())) {
+            throw new DataIntegrityViolationException("Пользователь с email " + user.getEmail() + " уже существует");
         }
-        return userDao.persist(user);
+        user.setDeleted(false);
+        return userRepository.save(user);
     }
 
     @Override
     @Transactional(readOnly = true)
     public User getUserById(Long id) {
-        User user = userDao.findById(id);
-        if (user == null || user.isDeleted()) {
-            throw new IllegalArgumentException("Пользователь с таким id не найден: " + id);
-        }
-        return user;
+        return userRepository.findById(id)
+                .filter(user -> !user.isDeleted())
+                .orElseThrow(() -> new IllegalArgumentException("Пользователь не найден"));
     }
 
     @Override
@@ -44,7 +44,7 @@ public class UserServiceImpl implements UserService {
     public void deleteUser(Long id) {
         User user = getUserById(id);
         user.setDeleted(true);
-        userDao.persist(user);
+        userRepository.save(user);
     }
 
     @Override
@@ -52,16 +52,21 @@ public class UserServiceImpl implements UserService {
     public User updateUser(User updatedUser) {
         User existingUser = getUserById(updatedUser.getId());
 
-        if (!existingUser.getEmail().equals(updatedUser.getEmail())) {
-            if (userDao.existsByEmailAndIdNot(updatedUser.getEmail(), updatedUser.getId())) {
-                throw new IllegalArgumentException("Пользователь с таким email уже существует");
-            }
-            existingUser.setEmail(updatedUser.getEmail());
+        if (!existingUser.getEmail().equals(updatedUser.getEmail()) &&
+                userRepository.existsByEmailAndDeletedFalse(updatedUser.getEmail())) {
+            throw new DataIntegrityViolationException("Пользователь с email " + updatedUser.getEmail() + " уже существует");
         }
 
         existingUser.setName(updatedUser.getName());
+        existingUser.setEmail(updatedUser.getEmail());
         existingUser.setAge(updatedUser.getAge());
 
-        return userDao.persist(existingUser);
+        return userRepository.save(existingUser);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean existsByEmail(String email) {
+        return userRepository.existsByEmailAndDeletedFalse(email);
     }
 }
