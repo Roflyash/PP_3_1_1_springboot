@@ -9,3 +9,5 @@ public class Application {
         SpringApplication.run(Application.class, args);
     }
 }
+
+// Страница открывается по ссылке: http://localhost:8080/users
